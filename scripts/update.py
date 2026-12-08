@@ -152,34 +152,39 @@ def lookup(name, artist_hint=""):
 
 
 def read_feed_urls():
-    """Chaque ligne de feeds.txt est soit une adresse de flux, soit un nom de podcast
-    (éventuellement « Nom | Diffuseur » pour lever une ambiguïté)."""
+    """Chaque ligne de feeds.txt est :
+    - une adresse de flux, éventuellement précédée d'un nom : « Nom | https://… » ;
+    - ou un nom de podcast, éventuellement « Nom | Diffuseur » pour lever une ambiguïté.
+    Renvoie la liste des (ligne, adresse du flux) et les erreurs."""
     try:
         resolved = json.loads(RESOLVED_FILE.read_text(encoding="utf-8"))
     except (FileNotFoundError, ValueError):
         resolved = {}
-    direct, urls, errors, used = [], [], [], {}
+    direct, by_name, errors, used = [], [], [], {}
     for line in FEEDS_FILE.read_text(encoding="utf-8").splitlines():
         line = line.strip()
         if not line or line.startswith("#"):
             continue
+        name, _, rest = line.partition("|")
         if line.lower().startswith("http"):
-            direct.append(line)
+            direct.append((line, line))
+            continue
+        if rest.strip().lower().startswith("http"):
+            direct.append((line, rest.strip()))
             continue
         if line not in resolved:
-            name, _, hint = line.partition("|")
             try:
-                url, title, artist = lookup(name.strip(), hint.strip())
+                url, title, artist = lookup(name.strip(), rest.strip())
                 resolved[line] = {"feed": url, "title": title, "artist": artist}
                 print(f"Trouvé : {line} -> {title} ({artist})")
             except Exception as e:
-                errors.append({"feed": line, "error": str(e)[:200]})
+                errors.append({"feed": line, "line": line, "error": str(e)[:200]})
                 continue
         used[line] = resolved[line]
-        urls.append(resolved[line]["feed"])
+        by_name.append((line, resolved[line]["feed"]))
     RESOLVED_FILE.write_text(json.dumps(used, ensure_ascii=False, indent=1), encoding="utf-8")
     # Les adresses collées à la main passent en premier : elles priment sur une recherche par nom
-    return direct + urls, errors
+    return direct + by_name, errors
 
 
 def fetch(url):
@@ -190,18 +195,19 @@ def fetch(url):
 
 def main():
     all_eps, shows = [], []
-    urls, errors = read_feed_urls()
-    for url in urls:
+    entries, errors = read_feed_urls()
+    for line, url in entries:
         try:
             show, eps = parse_feed(fetch(url), url)
             if norm(show) in {norm(s["title"]) for s in shows}:
                 print(f"--  {show} déjà présent, flux ignoré : {url}")
                 continue
-            shows.append({"title": show, "feed": url, "count": len(eps)})
+            shows.append({"title": show, "feed": url, "count": len(eps), "line": line,
+                          "image": eps[0]["image"] if eps else ""})
             all_eps.extend(eps)
             print(f"OK  {show} ({len(eps)} épisodes)")
         except Exception as e:  # un flux cassé ne bloque pas les autres
-            errors.append({"feed": url, "error": str(e)[:200]})
+            errors.append({"feed": url, "line": line, "error": str(e)[:200]})
             print(f"ERR {url}: {e}", file=sys.stderr)
 
     epoch = datetime(1970, 1, 1, tzinfo=timezone.utc)

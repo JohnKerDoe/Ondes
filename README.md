@@ -18,7 +18,7 @@ Liste de mes podcasts, du plus récent au plus ancien.
 ## Mise à jour à l'ouverture (recommandé)
 1. github.com → Settings → Developer settings → Personal access tokens → *Fine-grained tokens* → *Generate new token*.
 2. Repository access : *Only select repositories* → `Ondes`.
-3. Permissions : **Actions : Read and write**, **Contents : Read-only**.
+3. Permissions : **Actions : Read and write**, **Contents : Read and write**.
 4. Dans l'appli, ⚙ → coller le jeton → Enregistrer.
 
 À chaque ouverture, l'appli affiche aussitôt la dernière liste connue, lance la mise à jour,
@@ -29,3 +29,11 @@ puis affiche les nouveaux épisodes environ une minute plus tard (au plus une fo
 - Toucher un épisode : sa fiche complète (date, durée, description, liens).
 - Filtres par podcast en haut.
 - Badge « Nouveau » sur les épisodes sortis depuis la dernière ouverture.
+
+## Ajouter / retirer un podcast
+Bouton **Podcasts** en haut de l'appli :
+- chercher un podcast par son nom (annuaire Apple Podcasts) puis **Ajouter**, ou coller l'adresse d'un flux RSS ;
+- **Retirer** puis **Confirmer** pour arrêter de suivre un podcast.
+
+L'appli modifie `feeds.txt` dans le dépôt (le jeton doit avoir **Contents : Read and write**),
+puis la liste d'épisodes se met à jour toute seule en une minute environ.

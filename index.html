@@ -82,6 +82,30 @@ main{padding:4px 16px 40px;max-width:720px;margin:0 auto}
 .desc ul,.desc ol{padding-left:1.3em}
 .none{color:var(--muted);font-style:italic}
 
+/* Gestion des podcasts */
+#manage{position:fixed;inset:0;z-index:9;background:var(--bg);overflow-y:auto;
+  transform:translateX(100%);transition:transform .22s ease;visibility:hidden}
+#manage.on{transform:none;visibility:visible}
+.mbody{max-width:720px;margin:0 auto;padding:14px 16px calc(32px + env(safe-area-inset-bottom))}
+.mh{font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:18px 0 8px}
+.searchrow{display:flex;gap:8px}
+.searchrow input{flex:1;min-width:0;padding:10px 12px;font-size:15px;border-radius:12px;
+  border:1px solid var(--line);background:var(--card);color:var(--ink)}
+.searchrow .btn{padding:10px 14px}
+.hint{font-size:12px;color:var(--muted);margin-top:6px}
+.mnote{font-size:13px;margin:10px 0 0;padding:10px 12px;border-radius:12px;background:var(--accent-soft);color:var(--ink)}
+.mnote:empty{display:none}
+.prow{display:flex;gap:12px;align-items:center;background:var(--card);border:1px solid var(--line);
+  border-radius:14px;padding:8px 10px;margin-bottom:8px}
+.prow img,.prow .ph{width:44px;height:44px;border-radius:9px;object-fit:cover;flex:none;background:var(--line)}
+.prow .txt{flex:1;min-width:0}
+.prow .pn{font-weight:600;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.prow .ps{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.prow .ps.bad{color:var(--accent)}
+.prow .btn{flex:none;padding:6px 11px;font-size:13px}
+.btn.danger{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn:disabled{opacity:.5}
+
 /* Réglages */
 #settings{position:fixed;inset:0;z-index:10;background:rgba(0,0,0,.45);display:none;align-items:flex-end;justify-content:center}
 #settings.on{display:flex}
@@ -101,6 +125,7 @@ main{padding:4px 16px 40px;max-width:720px;margin:0 auto}
 <header>
   <div class="top">
     <h1>On<span>des</span></h1>
+    <button class="btn" id="manageBtn">Podcasts</button>
     <button class="btn" id="refresh" aria-label="Actualiser">↻</button>
     <button class="btn" id="settingsBtn" aria-label="Réglages">⚙</button>
   </div>
@@ -119,13 +144,33 @@ main{padding:4px 16px 40px;max-width:720px;margin:0 auto}
   <div class="dbody" id="dbody"></div>
 </section>
 
+<section id="manage" aria-hidden="true">
+  <div class="dbar">
+    <button class="btn" id="mback" aria-label="Retour">←</button>
+    <div class="crumb">Mes podcasts</div>
+  </div>
+  <div class="mbody">
+    <div class="mh">Ajouter un podcast</div>
+    <form class="searchrow" id="sform" autocomplete="off">
+      <input id="sq" type="search" placeholder="Nom du podcast ou adresse du flux" enterkeyhint="search">
+      <button class="btn primary" type="submit">Chercher</button>
+    </form>
+    <div class="hint">Tape un nom pour chercher, ou colle l'adresse d'un flux RSS.</div>
+    <div class="mnote" id="mnote"></div>
+    <div id="sres"></div>
+    <div class="mh" id="mcount">Suivis</div>
+    <div id="plist"></div>
+  </div>
+</section>
+
 <div id="settings">
   <div class="sheet">
     <h2>Mise à jour à l'ouverture</h2>
     <p>Avec un jeton GitHub, Ondes va chercher les nouveaux épisodes chaque fois que tu l'ouvres.
       Sans jeton, la liste se met à jour toutes les 2 h.</p>
     <p class="small">Jeton à créer sur github.com → Settings → Developer settings → Fine-grained tokens :
-      accès au seul dépôt Ondes, permissions <b>Actions : Read and write</b> et <b>Contents : Read-only</b>.</p>
+      accès au seul dépôt Ondes, permissions <b>Actions : Read and write</b> et <b>Contents : Read and write</b>
+      (ce dernier sert à ajouter ou retirer des podcasts).</p>
     <label>Dépôt<input id="repoIn" placeholder="JohnKerDoe/Ondes" autocapitalize="off" autocomplete="off"></label>
     <label>Jeton<input id="tokenIn" type="password" placeholder="github_pat_…" autocomplete="off"></label>
     <div class="row">
@@ -230,7 +275,7 @@ function render(){
     .concat(names.map(n => `<button class="chip ${n===showFilter?"on":""}" data-show="${esc(n)}">${esc(n)}</button>`)).join("");
 
   if(!data.episodes.length){
-    $("#list").innerHTML = `<div class="empty">Aucun épisode pour l'instant.<br>Ajoute des podcasts dans <b>feeds.txt</b> sur GitHub.</div>`;
+    $("#list").innerHTML = `<div class="empty">Aucun épisode pour l'instant.<br>Ajoute des podcasts avec le bouton <b>Podcasts</b>.</div>`;
     return;
   }
   let html = "", lastDay = null;
@@ -299,7 +344,9 @@ function closeDetail(){
 }
 $("#back").onclick = () => history.state && history.state.ep !== undefined ? history.back() : closeDetail();
 window.addEventListener("popstate", ev => {      // bouton retour d'Android
-  if(ev.state && ev.state.ep !== undefined) openDetail(ev.state.ep, false); else closeDetail();
+  const st = ev.state || {};
+  if(st.ep !== undefined) openDetail(st.ep, false); else closeDetail();
+  if(st.manage) { if(!$("#manage").classList.contains("on")) openManage(false); } else closeManage();
 });
 
 $("#list").addEventListener("click", ev => {
@@ -366,23 +413,216 @@ async function triggerUpdate(force){
       return;
     }
     store.set("lastDispatch", Date.now());
-    const before = data.updated;
-    for(let i = 0; i < 24; i++){
-      await sleep(10000);
-      const d = await fetchData().catch(() => null);
-      if(d && d.updated && d.updated !== before){
-        data = d; store.set("cache", d); descs = null; descsPromise = null;
-        if(!$("#detail").classList.contains("on")) render();
-        setStatus(""); return;
-      }
-    }
-    setStatus("La mise à jour est longue, réessaie avec ↻");
+    await waitForUpdate(data.updated);
   }catch(e){
     setStatus("Pas de connexion");
   }finally{
     busy = false;
   }
 }
+
+// Attend que GitHub ait produit une nouvelle liste (jusqu'à 4 minutes)
+async function waitForUpdate(before){
+  for(let i = 0; i < 24; i++){
+    await sleep(10000);
+    const d = await fetchData().catch(() => null);
+    if(d && d.updated && d.updated !== before){
+      data = d; store.set("cache", d); descs = null; descsPromise = null;
+      if(!$("#detail").classList.contains("on")) render();
+      if($("#manage").classList.contains("on")) renderManage();
+      setStatus(""); return true;
+    }
+  }
+  setStatus("La mise à jour est longue, réessaie avec ↻");
+  return false;
+}
+
+// ---------- Gestion des podcasts (feeds.txt) ----------
+const b64enc = str => { const b = new TextEncoder().encode(str); let s = ""; b.forEach(c => s += String.fromCharCode(c)); return btoa(s); };
+const b64dec = str => new TextDecoder().decode(Uint8Array.from(atob(str.replace(/\s/g,"")), c => c.charCodeAt(0)));
+let feedsFile = null;      // {sha, text}
+let pendingRemove = null;  // ligne en attente de confirmation
+let savingFeeds = false;
+
+function feedLines(text){
+  return text.split("\n").map(l => l.trim()).filter(l => l && !l.startsWith("#"));
+}
+function lineName(line){
+  if(/^https?:/i.test(line)) return "";
+  return line.split("|")[0].trim();
+}
+function lineUrl(line){
+  if(/^https?:/i.test(line)) return line;
+  const rest = (line.split("|")[1] || "").trim();
+  return /^https?:/i.test(rest) ? rest : "";
+}
+function showForLine(line){
+  const byLine = data.shows.find(s => s.line === line);
+  if(byLine) return byLine;
+  const url = lineUrl(line);
+  if(url) return data.shows.find(s => s.feed === url);
+  const n = normName(lineName(line));
+  return data.shows.find(s => normName(s.title) === n || normName(s.title).startsWith(n));
+}
+function normName(s){ return (s||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim(); }
+function mnote(msg){ $("#mnote").textContent = msg || ""; }
+
+async function ghFeeds(){
+  const r = await fetch(`https://api.github.com/repos/${cfg.repo}/contents/feeds.txt?t=${Date.now()}`, {
+    headers:{Authorization:`Bearer ${cfg.token}`, Accept:"application/vnd.github+json"}, cache:"no-store"});
+  if(!r.ok) throw Object.assign(new Error("lecture"), {status:r.status});
+  const j = await r.json();
+  return {sha:j.sha, text:b64dec(j.content)};
+}
+// Applique une modification à feeds.txt et l'enregistre sur GitHub
+async function saveFeeds(change, message){
+  for(let attempt = 0; attempt < 2; attempt++){
+    const f = await ghFeeds();
+    const text = change(f.text);
+    if(text === null) return false;
+    const r = await fetch(`https://api.github.com/repos/${cfg.repo}/contents/feeds.txt`, {
+      method:"PUT",
+      headers:{Authorization:`Bearer ${cfg.token}`, Accept:"application/vnd.github+json"},
+      body: JSON.stringify({message, content:b64enc(text), sha:f.sha})
+    });
+    if(r.ok){ const j = await r.json(); feedsFile = {sha:j.content.sha, text}; return true; }
+    if(r.status === 409 || r.status === 422) continue;   // modifié entre-temps : on relit et on recommence
+    throw Object.assign(new Error("écriture"), {status:r.status});
+  }
+  throw new Error("conflit");
+}
+function explainError(e){
+  if(e && (e.status === 403 || e.status === 404))
+    return "Ton jeton ne peut pas modifier la liste : sur GitHub, passe sa permission « Contents » en « Read and write ».";
+  if(e && e.status === 401) return "Jeton refusé : vérifie-le dans ⚙.";
+  return "Impossible d'enregistrer (pas de connexion ?).";
+}
+
+async function openManage(push = true){
+  $("#manage").classList.add("on"); $("#manage").setAttribute("aria-hidden","false");
+  document.body.classList.add("lock");
+  if(push) history.pushState({manage:true}, "");
+  $("#sres").innerHTML = ""; mnote(""); pendingRemove = null;
+  if(!cfg.token || !cfg.repo){
+    $("#plist").innerHTML = "";
+    $("#mcount").textContent = "Suivis";
+    mnote("Pour ajouter ou retirer des podcasts, colle d'abord ton jeton GitHub dans ⚙.");
+    return;
+  }
+  $("#plist").innerHTML = `<div class="hint">Chargement…</div>`;
+  try{ feedsFile = await ghFeeds(); }
+  catch(e){ $("#plist").innerHTML = ""; mnote(e.status === 401 ? "Jeton refusé : vérifie-le dans ⚙." : "Impossible de lire ta liste (pas de connexion ?)."); return; }
+  renderManage();
+}
+function closeManage(){
+  $("#manage").classList.remove("on"); $("#manage").setAttribute("aria-hidden","true");
+  if(!$("#detail").classList.contains("on")) document.body.classList.remove("lock");
+}
+function renderManage(){
+  if(!feedsFile) return;
+  const lines = feedLines(feedsFile.text);
+  const rows = lines.map(line => {
+    const sh = showForLine(line);
+    const err = data.errors?.find(e => e.line === line);
+    const name = sh ? sh.title : (lineName(line) || line);
+    const sub = sh ? `${sh.count} épisode${sh.count>1?"s":""} récent${sh.count>1?"s":""}`
+              : err ? "Introuvable" : "En attente de mise à jour…";
+    const confirm = pendingRemove === line;
+    return {name, html:`<div class="prow">
+      ${sh && sh.image ? `<img src="${esc(thumb(sh.image,88))}" data-orig="${esc(sh.image)}" alt="" loading="lazy" onerror="imgFallback(this)">` : `<div class="ph"></div>`}
+      <div class="txt"><div class="pn">${esc(name)}</div><div class="ps ${err&&!sh?"bad":""}">${esc(sub)}</div></div>
+      <button class="btn ${confirm?"danger":""}" data-remove="${esc(line)}" ${savingFeeds?"disabled":""}>${confirm?"Confirmer":"Retirer"}</button>
+    </div>`};
+  }).sort((a,b) => a.name.localeCompare(b.name,"fr"));
+  $("#mcount").textContent = `Suivis (${rows.length})`;
+  $("#plist").innerHTML = rows.map(r => r.html).join("") || `<div class="hint">Aucun podcast.</div>`;
+}
+
+$("#plist").addEventListener("click", async ev => {
+  const b = ev.target.closest("[data-remove]"); if(!b || savingFeeds) return;
+  const line = b.dataset.remove;
+  if(pendingRemove !== line){ pendingRemove = line; renderManage(); return; }
+  pendingRemove = null;
+  const sh = showForLine(line);
+  const name = sh ? sh.title : (lineName(line) || line);
+  savingFeeds = true; renderManage(); mnote(`Retrait de ${name}…`);
+  try{
+    await saveFeeds(text => {
+      const out = text.split("\n").filter(l => l.trim() !== line);
+      return out.length === text.split("\n").length ? null : out.join("\n");
+    }, `Retire ${name}`);
+    // on masque tout de suite ses épisodes, sans attendre GitHub
+    if(sh){
+      data.shows = data.shows.filter(s => s !== sh);
+      data.episodes = data.episodes.filter(e => e.show !== sh.title);
+      store.set("cache", data); render();
+    }
+    mnote(`${name} est retiré.`);
+  }catch(e){ mnote(explainError(e)); }
+  savingFeeds = false; renderManage();
+});
+
+// Recherche dans l'annuaire Apple Podcasts (JSONP : pas de blocage du navigateur)
+function itunesSearch(term){
+  return new Promise((resolve, reject) => {
+    const cb = "itcb" + Date.now();
+    const sc = document.createElement("script");
+    const done = () => { delete window[cb]; sc.remove(); clearTimeout(t); };
+    const t = setTimeout(() => { done(); reject(new Error("délai")); }, 12000);
+    window[cb] = d => { done(); resolve(d.results || []); };
+    sc.onerror = () => { done(); reject(new Error("réseau")); };
+    sc.src = "https://itunes.apple.com/search?" + new URLSearchParams({
+      term, media:"podcast", entity:"podcast", country:"FR", limit:"12", callback:cb});
+    document.head.appendChild(sc);
+  });
+}
+let lastResults = [];
+$("#sform").addEventListener("submit", async ev => {
+  ev.preventDefault();
+  const q = $("#sq").value.trim(); if(!q) return;
+  $("#sq").blur(); mnote("");
+  if(/^https?:\/\//i.test(q)){ addPodcast("", q); return; }
+  $("#sres").innerHTML = `<div class="hint">Recherche…</div>`;
+  try{ lastResults = (await itunesSearch(q)).filter(r => r.feedUrl); }
+  catch{ $("#sres").innerHTML = `<div class="hint">Recherche impossible pour le moment.</div>`; return; }
+  if(!lastResults.length){ $("#sres").innerHTML = `<div class="hint">Aucun résultat. Essaie un autre nom, ou colle l'adresse du flux.</div>`; return; }
+  const have = new Set(feedsFile ? feedLines(feedsFile.text).map(lineUrl).filter(Boolean) : []);
+  data.shows.forEach(s => have.add(s.feed));
+  $("#sres").innerHTML = `<div class="mh">Résultats</div>` + lastResults.map((r,i) => `<div class="prow">
+      ${r.artworkUrl100 ? `<img src="${esc(r.artworkUrl100)}" alt="" loading="lazy">` : `<div class="ph"></div>`}
+      <div class="txt"><div class="pn">${esc(r.collectionName)}</div><div class="ps">${esc(r.artistName||"")}</div></div>
+      ${have.has(r.feedUrl) ? `<button class="btn" disabled>Suivi</button>` : `<button class="btn primary" data-add="${i}">Ajouter</button>`}
+    </div>`).join("");
+});
+$("#sres").addEventListener("click", ev => {
+  const b = ev.target.closest("[data-add]"); if(!b) return;
+  const r = lastResults[+b.dataset.add];
+  b.disabled = true; b.textContent = "…";
+  addPodcast(r.collectionName, r.feedUrl);
+});
+async function addPodcast(name, url){
+  if(!cfg.token || !cfg.repo){ mnote("Colle d'abord ton jeton GitHub dans ⚙."); return; }
+  if(savingFeeds) return;
+  name = (name || "").replace(/[|\r\n]/g, " ").replace(/\s+/g," ").trim();
+  const line = name ? `${name} | ${url}` : url;
+  savingFeeds = true; mnote(`Ajout de ${name || "ce flux"}…`);
+  try{
+    const ok = await saveFeeds(text => {
+      if(feedLines(text).some(l => lineUrl(l) === url)) return null;
+      return text.replace(/\s*$/, "\n") + line + "\n";
+    }, `Ajoute ${name || url}`);
+    $("#sres").innerHTML = ""; $("#sq").value = "";
+    mnote(ok ? `${name || "Le podcast"} est ajouté. Ses épisodes arrivent dans une minute environ.`
+             : `${name || "Ce podcast"} est déjà dans ta liste.`);
+    savingFeeds = false; renderManage();
+    if(ok){ setStatus("Ajout des nouveaux épisodes…", true); waitForUpdate(data.updated); }
+  }catch(e){
+    savingFeeds = false; mnote(explainError(e)); renderManage();
+  }
+}
+
+$("#manageBtn").onclick = () => openManage();
+$("#mback").onclick = () => history.state && history.state.manage ? history.back() : closeManage();
 
 $("#refresh").onclick = () => { load(); triggerUpdate(true); };
 $("#settingsBtn").onclick = () => {
